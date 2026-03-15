@@ -10,6 +10,7 @@ import { red, green, yellow, gray, bold, dim } from './utils/colors.js';
 
 const args = process.argv.slice(2);
 const command = args[0];
+const ciMode = args.includes('--ci');
 
 function showHelp() {
   console.log(`
@@ -28,6 +29,7 @@ function showHelp() {
   ${bold('Options:')}
     --env <path>     Path to .env file (default: .env)
     --example <path> Path to .env.example (default: .env.example)
+    --ci             Output JSON for CI/CD integration
     -h, --help       Show help
     -v, --version    Show version
 
@@ -46,34 +48,60 @@ switch (command) {
   case 'sync': {
     try {
       const result = syncCheck(envPath, examplePath);
-      console.log('');
-      console.log(bold('  dotenv-guard sync'));
-      console.log(gray(`  ${result.envPath} ↔ ${result.examplePath}`));
-      console.log('');
 
-      if (result.missing.length > 0) {
-        console.log(red(`  ✖ Missing (${result.missing.length}):`));
-        result.missing.forEach(k => console.log(yellow(`    → ${k}`)));
+      if (ciMode) {
+        console.log(JSON.stringify({
+          success: result.missing.length === 0,
+          command: 'sync',
+          envPath: result.envPath,
+          examplePath: result.examplePath,
+          missing: result.missing,
+          extra: result.extra,
+          synced: result.synced,
+          summary: {
+            missingCount: result.missing.length,
+            extraCount: result.extra.length,
+            syncedCount: result.synced.length
+          }
+        }, null, 2));
+      } else {
+        console.log('');
+        console.log(bold('  dotenv-guard sync'));
+        console.log(gray(`  ${result.envPath} ↔ ${result.examplePath}`));
+        console.log('');
+
+        if (result.missing.length > 0) {
+          console.log(red(`  ✖ Missing (${result.missing.length}):`));
+          result.missing.forEach(k => console.log(yellow(`    → ${k}`)));
+          console.log('');
+        }
+
+        if (result.extra.length > 0) {
+          console.log(yellow(`  ⚠ Extra (${result.extra.length}):`));
+          result.extra.forEach(k => console.log(gray(`    → ${k}`)));
+          console.log('');
+        }
+
+        console.log(green(`  ✓ Synced: ${result.synced.length} variables`));
+
+        if (result.missing.length > 0) {
+          console.log('');
+          console.log(dim(`  Add missing variables to ${result.envPath} to fix.`));
+        }
         console.log('');
       }
-
-      if (result.extra.length > 0) {
-        console.log(yellow(`  ⚠ Extra (${result.extra.length}):`));
-        result.extra.forEach(k => console.log(gray(`    → ${k}`)));
-        console.log('');
-      }
-
-      console.log(green(`  ✓ Synced: ${result.synced.length} variables`));
-
-      if (result.missing.length > 0) {
-        console.log('');
-        console.log(dim(`  Add missing variables to ${result.envPath} to fix.`));
-      }
-      console.log('');
 
       process.exit(result.missing.length > 0 ? 1 : 0);
     } catch (err: any) {
-      console.error(red(`\n  ✖ ${err.message}\n`));
+      if (ciMode) {
+        console.log(JSON.stringify({
+          success: false,
+          command: 'sync',
+          error: err.message
+        }, null, 2));
+      } else {
+        console.error(red(`\n  ✖ ${err.message}\n`));
+      }
       process.exit(1);
     }
     break;
@@ -82,7 +110,16 @@ switch (command) {
   case 'validate': {
     try {
       if (!existsSync(examplePath)) {
-        console.error(red(`\n  ✖ ${examplePath} not found. Run "dotenv-guard init" first.\n`));
+        const errorMsg = `${examplePath} not found. Run "dotenv-guard init" first.`;
+        if (ciMode) {
+          console.log(JSON.stringify({
+            success: false,
+            command: 'validate',
+            error: errorMsg
+          }, null, 2));
+        } else {
+          console.error(red(`\n  ✖ ${errorMsg}\n`));
+        }
         process.exit(1);
       }
 
@@ -100,25 +137,50 @@ switch (command) {
 
       const errors = validate(env, rules);
 
-      console.log('');
-      console.log(bold('  dotenv-guard validate'));
-      console.log('');
-
-      if (errors.length === 0) {
-        console.log(green(`  ✓ All ${rules.length} variables are valid`));
+      if (ciMode) {
+        console.log(JSON.stringify({
+          success: errors.length === 0,
+          command: 'validate',
+          totalRules: rules.length,
+          errors: errors.map(e => ({
+            key: e.key,
+            message: e.message,
+            value: e.value
+          })),
+          summary: {
+            errorCount: errors.length,
+            validCount: rules.length - errors.length
+          }
+        }, null, 2));
       } else {
-        console.log(red(`  ✖ ${errors.length} validation error(s):`));
         console.log('');
-        errors.forEach(e => {
-          console.log(`    ${red('✖')} ${bold(e.key)} ${e.message}`);
-          if (e.value) console.log(gray(`      current value: "${e.value}"`));
-        });
+        console.log(bold('  dotenv-guard validate'));
+        console.log('');
+
+        if (errors.length === 0) {
+          console.log(green(`  ✓ All ${rules.length} variables are valid`));
+        } else {
+          console.log(red(`  ✖ ${errors.length} validation error(s):`));
+          console.log('');
+          errors.forEach(e => {
+            console.log(`    ${red('✖')} ${bold(e.key)} ${e.message}`);
+            if (e.value) console.log(gray(`      current value: "${e.value}"`));
+          });
+        }
+        console.log('');
       }
-      console.log('');
 
       process.exit(errors.length > 0 ? 1 : 0);
     } catch (err: any) {
-      console.error(red(`\n  ✖ ${err.message}\n`));
+      if (ciMode) {
+        console.log(JSON.stringify({
+          success: false,
+          command: 'validate',
+          error: err.message
+        }, null, 2));
+      } else {
+        console.error(red(`\n  ✖ ${err.message}\n`));
+      }
       process.exit(1);
     }
     break;
@@ -126,40 +188,61 @@ switch (command) {
 
   case 'leak-check': {
     const result = checkLeaks('.');
-    console.log('');
-    console.log(bold('  dotenv-guard leak-check'));
-    console.log('');
 
-    // .gitignore check
-    if (result.gitignoreHasEnv) {
-      console.log(green('  ✓ .gitignore includes .env'));
+    if (ciMode) {
+      console.log(JSON.stringify({
+        success: result.leaks.length === 0,
+        command: 'leak-check',
+        gitignoreHasEnv: result.gitignoreHasEnv,
+        preCommitHookInstalled: result.preCommitHookInstalled,
+        leaks: result.leaks.map(l => ({
+          file: l.file,
+          line: l.line,
+          key: l.key,
+          severity: l.severity
+        })),
+        summary: {
+          leakCount: result.leaks.length,
+          highSeverityCount: result.leaks.filter(l => l.severity === 'high').length,
+          mediumSeverityCount: result.leaks.filter(l => l.severity === 'medium').length
+        }
+      }, null, 2));
     } else {
-      console.log(red('  ✖ .gitignore does NOT include .env'));
-      console.log(gray('    Run: dotenv-guard init'));
-    }
-
-    // Pre-commit hook
-    if (result.preCommitHookInstalled) {
-      console.log(green('  ✓ Pre-commit hook installed'));
-    } else {
-      console.log(yellow('  ⚠ No pre-commit hook'));
-      console.log(gray('    Run: dotenv-guard install-hook'));
-    }
-
-    // Leaks
-    if (result.leaks.length === 0) {
-      console.log(green('  ✓ No .env files tracked in git'));
-    } else {
-      console.log(red(`  ✖ ${result.leaks.length} leaked variable(s) in git:`));
       console.log('');
-      result.leaks.forEach(l => {
-        const icon = l.severity === 'high' ? red('HIGH') : yellow('MED');
-        console.log(`    [${icon}] ${l.file}:${l.line} — ${bold(l.key)}`);
-      });
+      console.log(bold('  dotenv-guard leak-check'));
       console.log('');
-      console.log(dim('  Remove tracked files: git rm --cached .env'));
+
+      // .gitignore check
+      if (result.gitignoreHasEnv) {
+        console.log(green('  ✓ .gitignore includes .env'));
+      } else {
+        console.log(red('  ✖ .gitignore does NOT include .env'));
+        console.log(gray('    Run: dotenv-guard init'));
+      }
+
+      // Pre-commit hook
+      if (result.preCommitHookInstalled) {
+        console.log(green('  ✓ Pre-commit hook installed'));
+      } else {
+        console.log(yellow('  ⚠ No pre-commit hook'));
+        console.log(gray('    Run: dotenv-guard install-hook'));
+      }
+
+      // Leaks
+      if (result.leaks.length === 0) {
+        console.log(green('  ✓ No .env files tracked in git'));
+      } else {
+        console.log(red(`  ✖ ${result.leaks.length} leaked variable(s) in git:`));
+        console.log('');
+        result.leaks.forEach(l => {
+          const icon = l.severity === 'high' ? red('HIGH') : yellow('MED');
+          console.log(`    [${icon}] ${l.file}:${l.line} — ${bold(l.key)}`);
+        });
+        console.log('');
+        console.log(dim('  Remove tracked files: git rm --cached .env'));
+      }
+      console.log('');
     }
-    console.log('');
 
     process.exit(result.leaks.length > 0 ? 1 : 0);
     break;
