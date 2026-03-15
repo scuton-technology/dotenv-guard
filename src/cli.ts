@@ -6,6 +6,7 @@ import { validate, inferRules } from './core/validator.js';
 import { checkLeaks, installPreCommitHook } from './core/leak.js';
 import { generateExample, ensureGitignore } from './core/generator.js';
 import { parseEnvFileToMap } from './core/parser.js';
+import { loadYamlSchema } from './core/schema.js';
 import { red, green, yellow, gray, bold, dim } from './utils/colors.js';
 
 const args = process.argv.slice(2);
@@ -28,6 +29,7 @@ function showHelp() {
   ${bold('Options:')}
     --env <path>     Path to .env file (default: .env)
     --example <path> Path to .env.example (default: .env.example)
+    --schema <path>  Path to YAML schema file (default: .env.schema.yml)
     -h, --help       Show help
     -v, --version    Show version
 
@@ -41,6 +43,7 @@ function showHelp() {
 // Arg parse
 const envPath = args.includes('--env') ? args[args.indexOf('--env') + 1] : '.env';
 const examplePath = args.includes('--example') ? args[args.indexOf('--example') + 1] : '.env.example';
+const schemaPath = args.includes('--schema') ? args[args.indexOf('--schema') + 1] : '.env.schema.yml';
 
 switch (command) {
   case 'sync': {
@@ -81,13 +84,21 @@ switch (command) {
 
   case 'validate': {
     try {
-      if (!existsSync(examplePath)) {
-        console.error(red(`\n  ✖ ${examplePath} not found. Run "dotenv-guard init" first.\n`));
+      let rules;
+      let source;
+
+      // Prefer YAML schema if it exists
+      if (existsSync(schemaPath)) {
+        rules = loadYamlSchema(schemaPath);
+        source = schemaPath;
+      } else if (existsSync(examplePath)) {
+        const exampleContent = readFileSync(examplePath, 'utf-8');
+        rules = inferRules(exampleContent);
+        source = examplePath;
+      } else {
+        console.error(red(`\n  ✖ No schema found. Create ${schemaPath} or ${examplePath}\n`));
         process.exit(1);
       }
-
-      const exampleContent = readFileSync(examplePath, 'utf-8');
-      const rules = inferRules(exampleContent);
 
       // Mevcut env değerlerini al
       const envMap = existsSync(envPath) ? parseEnvFileToMap(readFileSync(envPath, 'utf-8')) : new Map();
@@ -102,6 +113,7 @@ switch (command) {
 
       console.log('');
       console.log(bold('  dotenv-guard validate'));
+      console.log(gray(`  Using schema: ${source}`));
       console.log('');
 
       if (errors.length === 0) {

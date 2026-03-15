@@ -26,9 +26,19 @@
     "prepublishOnly": "npm run build"
   },
   "keywords": [
-    "dotenv", "env", "environment", "variables", "validation",
-    "guard", "security", "secrets", "leak-prevention", "config",
-    "typescript", "cli", "zero-dependency"
+    "dotenv",
+    "env",
+    "environment",
+    "variables",
+    "validation",
+    "guard",
+    "security",
+    "secrets",
+    "leak-prevention",
+    "config",
+    "typescript",
+    "cli",
+    "zero-dependency"
   ],
   "author": "Scuton Technology <info@scuton.com>",
   "license": "MIT",
@@ -41,9 +51,13 @@
     "node": ">=16"
   },
   "devDependencies": {
-    "typescript": "^5.6.0",
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^20.0.0",
     "tsup": "^8.0.0",
-    "vitest": "^2.0.0",
-    "@types/node": "^20.0.0"
+    "typescript": "^5.6.0",
+    "vitest": "^2.0.0"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.1"
   }
 }
