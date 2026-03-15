@@ -28,8 +28,14 @@ function showHelp() {
   ${bold('Options:')}
     --env <path>     Path to .env file (default: .env)
     --example <path> Path to .env.example (default: .env.example)
+    --all            Check all env variants (.env, .env.local, .env.production, etc.)
     -h, --help       Show help
     -v, --version    Show version
+
+  ${bold('Multi-environment support:')}
+    dotenv-guard sync --all
+    dotenv-guard validate --all
+    dotenv-guard validate --env .env.production
 
   ${bold('Programmatic:')}
     import 'dotenv-guard/auto';
@@ -39,39 +45,68 @@ function showHelp() {
 }
 
 // Arg parse
+const checkAll = args.includes('--all');
 const envPath = args.includes('--env') ? args[args.indexOf('--env') + 1] : '.env';
 const examplePath = args.includes('--example') ? args[args.indexOf('--example') + 1] : '.env.example';
+
+// Get all env file variants
+function getEnvFiles(): string[] {
+  if (!checkAll) {
+    return [envPath];
+  }
+  
+  const variants = [
+    '.env',
+    '.env.local',
+    '.env.development',
+    '.env.development.local',
+    '.env.test',
+    '.env.test.local',
+    '.env.production',
+    '.env.production.local',
+    '.env.staging',
+    '.env.staging.local',
+  ];
+  
+  return variants.filter(f => existsSync(f));
+}
 
 switch (command) {
   case 'sync': {
     try {
-      const result = syncCheck(envPath, examplePath);
-      console.log('');
-      console.log(bold('  dotenv-guard sync'));
-      console.log(gray(`  ${result.envPath} ↔ ${result.examplePath}`));
-      console.log('');
+      const envFiles = getEnvFiles();
+      let hasErrors = false;
 
-      if (result.missing.length > 0) {
-        console.log(red(`  ✖ Missing (${result.missing.length}):`));
-        result.missing.forEach(k => console.log(yellow(`    → ${k}`)));
+      for (const file of envFiles) {
+        const result = syncCheck(file, examplePath);
+        console.log('');
+        console.log(bold(`  dotenv-guard sync`));
+        console.log(gray(`  ${result.envPath} ↔ ${result.examplePath}`));
+        console.log('');
+
+        if (result.missing.length > 0) {
+          console.log(red(`  ✖ Missing (${result.missing.length}):`));
+          result.missing.forEach(k => console.log(yellow(`    → ${k}`)));
+          console.log('');
+          hasErrors = true;
+        }
+
+        if (result.extra.length > 0) {
+          console.log(yellow(`  ⚠ Extra (${result.extra.length}):`));
+          result.extra.forEach(k => console.log(gray(`    → ${k}`)));
+          console.log('');
+        }
+
+        console.log(green(`  ✓ Synced: ${result.synced.length} variables`));
+
+        if (result.missing.length > 0) {
+          console.log('');
+          console.log(dim(`  Add missing variables to ${result.envPath} to fix.`));
+        }
         console.log('');
       }
 
-      if (result.extra.length > 0) {
-        console.log(yellow(`  ⚠ Extra (${result.extra.length}):`));
-        result.extra.forEach(k => console.log(gray(`    → ${k}`)));
-        console.log('');
-      }
-
-      console.log(green(`  ✓ Synced: ${result.synced.length} variables`));
-
-      if (result.missing.length > 0) {
-        console.log('');
-        console.log(dim(`  Add missing variables to ${result.envPath} to fix.`));
-      }
-      console.log('');
-
-      process.exit(result.missing.length > 0 ? 1 : 0);
+      process.exit(hasErrors ? 1 : 0);
     } catch (err: any) {
       console.error(red(`\n  ✖ ${err.message}\n`));
       process.exit(1);
@@ -88,35 +123,41 @@ switch (command) {
 
       const exampleContent = readFileSync(examplePath, 'utf-8');
       const rules = inferRules(exampleContent);
+      const envFiles = getEnvFiles();
+      let hasErrors = false;
 
-      // Mevcut env değerlerini al
-      const envMap = existsSync(envPath) ? parseEnvFileToMap(readFileSync(envPath, 'utf-8')) : new Map();
-      const env: Record<string, string | undefined> = {};
+      for (const file of envFiles) {
+        // Mevcut env değerlerini al
+        const envMap = existsSync(file) ? parseEnvFileToMap(readFileSync(file, 'utf-8')) : new Map();
+        const env: Record<string, string | undefined> = {};
 
-      // process.env + .env dosyası birleştir
-      for (const rule of rules) {
-        env[rule.key] = process.env[rule.key] || envMap.get(rule.key);
-      }
+        // process.env + .env dosyası birleştir
+        for (const rule of rules) {
+          env[rule.key] = process.env[rule.key] || envMap.get(rule.key);
+        }
 
-      const errors = validate(env, rules);
+        const errors = validate(env, rules);
 
-      console.log('');
-      console.log(bold('  dotenv-guard validate'));
-      console.log('');
-
-      if (errors.length === 0) {
-        console.log(green(`  ✓ All ${rules.length} variables are valid`));
-      } else {
-        console.log(red(`  ✖ ${errors.length} validation error(s):`));
         console.log('');
-        errors.forEach(e => {
-          console.log(`    ${red('✖')} ${bold(e.key)} ${e.message}`);
-          if (e.value) console.log(gray(`      current value: "${e.value}"`));
-        });
-      }
-      console.log('');
+        console.log(bold('  dotenv-guard validate'));
+        console.log(gray(`  Checking: ${file}`));
+        console.log('');
 
-      process.exit(errors.length > 0 ? 1 : 0);
+        if (errors.length === 0) {
+          console.log(green(`  ✓ All ${rules.length} variables are valid`));
+        } else {
+          console.log(red(`  ✖ ${errors.length} validation error(s):`));
+          console.log('');
+          errors.forEach(e => {
+            console.log(`    ${red('✖')} ${bold(e.key)} ${e.message}`);
+            if (e.value) console.log(gray(`      current value: "${e.value}"`));
+          });
+          hasErrors = true;
+        }
+        console.log('');
+      }
+
+      process.exit(hasErrors ? 1 : 0);
     } catch (err: any) {
       console.error(red(`\n  ✖ ${err.message}\n`));
       process.exit(1);
